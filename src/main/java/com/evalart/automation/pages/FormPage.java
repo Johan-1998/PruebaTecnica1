@@ -17,24 +17,14 @@ public class FormPage extends BasePage {
     private final By submitBtn = By.xpath(".//button[normalize-space()='Enviar' or @type='submit'] | .//input[@type='submit']");
     private final By cycleText = By.xpath("//*[contains(.,'Se encuentra en el ciclo') and contains(.,'de 10')]");
 
-    public FormPage(WebDriver driver) {
-        super(driver);
-    }
 
     public boolean isLoaded() {
-        try {
-            waitVisible(formContainer);
-            return true;
-        } catch (TimeoutException e) {
-            return false;
-        }
     }
 
     /** Resuelve las 4 consignas del ciclo y envía el formulario (por tarjeta/bloque). */
     public void solveAndSubmit() {
         WebElement form = waitVisible(formContainer);
 
-        // Las preguntas vienen en "cards" tipo bg-white
         List<WebElement> cards = form.findElements(By.cssSelector("div.bg-white"));
         if (cards.isEmpty()) cards = form.findElements(By.xpath(".//div[contains(@class,'bg-white')]"));
 
@@ -47,7 +37,6 @@ public class FormPage extends BasePage {
             solveCard(card);
         }
 
-        // Enviar
         WebElement btn = firstVisible(form, submitBtn);
         if (btn != null) clickOrJs(btn);
         else click(submitBtn);
@@ -74,28 +63,14 @@ public class FormPage extends BasePage {
 
     private void solveCard(WebElement card) {
         String text = safeText(card);
-        String lowerText = lower(text);
 
-        // 1) CHECKBOX simple o múltiples
-        List<WebElement> cbs = card.findElements(By.cssSelector("input[type='checkbox']"));
-        if (!cbs.isEmpty()) {
-            // Caso especial: "Selecciona todos los múltiplos de N"
-            Integer divisor = parseMultiplesDivisor(text);
-            if (divisor != null) {
-                solveMultiplesCheckboxes(card, divisor);
-                return;
-            }
-
-            // Checkbox simple
             WebElement cb = firstVisible(card, By.cssSelector("input[type='checkbox']"));
             if (cb != null) {
                 boolean shouldCheck = shouldCheckCheckbox(text);
                 if (cb.isSelected() != shouldCheck) clickOrJs(cb);
-            }
             return;
         }
 
-        // 2) DATE SELECTOR
         WebElement date = firstVisible(card, By.cssSelector("input[type='date']"));
         if (date != null) {
             LocalDate d = parseRelativeDateSmart(text);
@@ -103,30 +78,22 @@ public class FormPage extends BasePage {
             return;
         }
 
-        // 3) REPETIR LETRA (textarea o input text)
-        if (lowerText.contains("escriba")) {
             String repeated = parseRepeatChars(text);
             if (repeated != null) {
                 WebElement ta = firstVisible(card, By.cssSelector("textarea"));
                 if (ta != null) { clearAndType(ta, repeated); return; }
-
                 WebElement tx = firstVisible(card, By.cssSelector("input[type='text']"));
                 if (tx != null) { clearAndType(tx, repeated); return; }
             }
         }
 
-        // 4) CONTEO DE EMOJIS (input number)
         WebElement number = firstVisible(card, By.cssSelector("input[type='number']"));
-        if (number != null && lowerText.contains("indique cuantos")) {
             Integer count = parseEmojiCountFromCard(card);
             if (count != null) clearAndType(number, String.valueOf(count));
             return;
         }
 
-        // 5) OPERACIÓN MATEMÁTICA (select / radio / input)
-        if (isMathCard(lowerText)) {
             String exprRaw = extractExpressionFromCard(card);
-            String expr = sanitizeExpression(exprRaw); // quita "=?" y basura
             if (expr != null) {
                 long value = evalSimpleLong(expr);
 
@@ -152,7 +119,6 @@ public class FormPage extends BasePage {
             return;
         }
 
-        // 6) SELECT genérico (si aparece algún caso no matemático)
         WebElement sel = firstVisible(card, By.cssSelector("select"));
         if (sel != null) {
             String chosen = pickOptionMentionedInText(sel, text);
@@ -162,7 +128,6 @@ public class FormPage extends BasePage {
             return;
         }
 
-        // 7) RADIO genérico (si aparece algún caso no matemático)
         List<WebElement> radios = card.findElements(By.cssSelector("input[type='radio']"));
         if (!radios.isEmpty()) {
             WebElement chosen = pickRadioMentionedInText(card, text);
@@ -170,11 +135,8 @@ public class FormPage extends BasePage {
         }
     }
 
-    private boolean isMathCard(String lowerText) {
-        return lowerText.contains("operación matemática") || lowerText.contains("operacion matematica");
     }
 
-    /** Elimina "=?" y cualquier cosa no válida de la expresión */
     private String sanitizeExpression(String raw) {
         if (raw == null) return null;
         String expr = raw.trim();
@@ -190,47 +152,6 @@ public class FormPage extends BasePage {
         return expr.isEmpty() ? null : expr;
     }
 
-    // ================== Múltiplos de N (checkboxes) ==================
-
-    private Integer parseMultiplesDivisor(String text) {
-        Matcher m = Pattern.compile("mult[ií]plos\\s+de\\s+(\\d+)",
-                Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE).matcher(text);
-        if (m.find()) return Integer.parseInt(m.group(1));
-        return null;
-    }
-
-    private void solveMultiplesCheckboxes(WebElement card, int divisor) {
-        List<WebElement> labels = card.findElements(By.tagName("label"));
-
-        for (WebElement label : labels) {
-            WebElement cb;
-            try {
-                cb = label.findElement(By.cssSelector("input[type='checkbox']"));
-            } catch (NoSuchElementException e) {
-                continue;
-            }
-
-            String labelText = safeText(label).replaceAll("\\s+", " ").trim();
-            Matcher nm = Pattern.compile("(-?\\d+)").matcher(labelText);
-            if (!nm.find()) continue;
-
-            int n = Integer.parseInt(nm.group(1));
-            boolean shouldBeChecked = (n % divisor == 0);
-
-            try {
-                if (cb.isSelected() != shouldBeChecked) clickOrJs(cb);
-            } catch (StaleElementReferenceException ignored) {
-                // si re-renderiza, reintenta una vez
-                try {
-                    WebElement cb2 = label.findElement(By.cssSelector("input[type='checkbox']"));
-                    if (cb2.isSelected() != shouldBeChecked) clickOrJs(cb2);
-                } catch (Exception ignore2) {}
-            }
-        }
-    }
-
-    // ================== Checkbox simple ==================
-
     private boolean shouldCheckCheckbox(String text) {
         String t = lower(text);
         if (t.contains("desmarque") || t.contains("no marque") || t.contains("no marcar") || t.contains("no seleccione")) return false;
@@ -238,7 +159,6 @@ public class FormPage extends BasePage {
         return true;
     }
 
-    // ================== Emoji count (elige el <p> con MÁS ocurrencias del emoji objetivo) ==================
 
     private Integer parseEmojiCountFromCard(WebElement card) {
         String t = safeText(card);
@@ -282,47 +202,6 @@ public class FormPage extends BasePage {
                 Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE).matcher(safeText(card));
         if (m.find()) return m.group(1);
         return null;
-    }
-
-    // ================== Select helpers ==================
-
-    private void selectOptionByNumber(WebElement selectEl, long value) {
-        String v = String.valueOf(value);
-        Select s = new Select(selectEl);
-
-        try { s.selectByValue(v); return; } catch (Exception ignore) {}
-        try { s.selectByVisibleText(v); return; } catch (Exception ignore) {}
-
-        for (WebElement opt : s.getOptions()) {
-            String txt = opt.getText() == null ? "" : opt.getText().trim();
-            String val = opt.getAttribute("value") == null ? "" : opt.getAttribute("value").trim();
-            if (v.equals(txt) || v.equals(val)) {
-                try { s.selectByVisibleText(opt.getText()); }
-                catch (Exception e) { s.selectByValue(opt.getAttribute("value")); }
-                return;
-            }
-        }
-        throw new NoSuchElementException("No se encontró la opción '" + v + "' en el select.");
-    }
-
-    private String pickOptionMentionedInText(WebElement selectEl, String cardText) {
-        Select s = new Select(selectEl);
-        for (WebElement opt : s.getOptions()) {
-            String txt = opt.getText() == null ? "" : opt.getText().trim();
-            if (txt.isEmpty()) continue;
-            if (lower(cardText).contains(lower(txt))) return txt;
-        }
-        return null;
-    }
-
-    private WebElement pickRadioMentionedInText(WebElement card, String cardText) {
-        List<WebElement> labels = card.findElements(By.tagName("label"));
-        for (WebElement l : labels) {
-            String txt = l.getText() == null ? "" : l.getText().trim();
-            if (txt.isEmpty()) continue;
-            if (lower(cardText).contains(lower(txt))) return l;
-        }
-        return firstVisible(card, By.cssSelector("input[type='radio']"));
     }
 
     // ================== Fecha robusta ==================
@@ -409,10 +288,6 @@ public class FormPage extends BasePage {
         }
     }
 
-    private void clickOrJs(WebElement el) {
-        try { el.click(); }
-        catch (Exception e) { jsClick(el); }
-    }
 
     private WebElement firstVisible(WebElement scope, By locator) {
         List<WebElement> els = scope.findElements(locator);
@@ -430,9 +305,6 @@ public class FormPage extends BasePage {
         catch (Exception e) { return ""; }
     }
 
-    private String lower(String s) {
-        return s == null ? "" : s.toLowerCase();
-    }
 
     // ================== Parsers ==================
 
@@ -469,7 +341,6 @@ public class FormPage extends BasePage {
     private long evalSimpleLong(String expr) {
         List<String> tokens = new ArrayList<>();
         StringBuilder num = new StringBuilder();
-
         for (int i = 0; i < expr.length(); i++) {
             char c = expr.charAt(i);
             if (c == '+' || c == '-' || c == '*' || c == '/') {
@@ -486,7 +357,6 @@ public class FormPage extends BasePage {
         }
         if (num.length() > 0) tokens.add(num.toString());
 
-        // * y /
         List<String> pass1 = new ArrayList<>();
         for (int i = 0; i < tokens.size();) {
             if (i + 1 < tokens.size() && (tokens.get(i + 1).equals("*") || tokens.get(i + 1).equals("/"))) {
@@ -502,13 +372,10 @@ public class FormPage extends BasePage {
             }
         }
 
-        // + y -
         long result = Long.parseLong(pass1.get(0));
         for (int j = 1; j < pass1.size(); j += 2) {
             String op = pass1.get(j);
             long b = Long.parseLong(pass1.get(j + 1));
-            if (op.equals("+")) result += b;
-            else result -= b;
         }
         return result;
     }

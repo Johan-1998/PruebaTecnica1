@@ -22,7 +22,6 @@ public class RandomData {
     }
 
     public static String randomOptionIndex(int optionsCount) {
-
         if (optionsCount > 1) return "1";
         return "0";
     }

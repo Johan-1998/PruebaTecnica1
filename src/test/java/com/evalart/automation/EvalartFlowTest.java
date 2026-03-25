@@ -14,8 +14,13 @@ public class EvalartFlowTest {
     private WebDriver driver;
 
     private static final String URL  = "https://tasks.evalartapp.com/automatization/";
+<<<<<<< HEAD
     private static final String USER = "1054229";
     private static final String PASS = "10df2f32286b7120MS00LTkyMjQ1MDE=30e0c83e6c29f1c3";
+=======
+    private static final String USER = "1212665";
+    private static final String PASS = "10df2f32286b7120Mi00LTU2NjIxMjE=30e0c83e6c29f1c3";
+>>>>>>> f78b7d560f8dc2b815593d360e0762fb391ddca2
 
     @BeforeClass
     public void setup() { driver = DriverFactory.create(); }
